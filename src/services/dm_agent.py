@@ -4,7 +4,13 @@ from dataclasses import dataclass
 from typing import cast
 
 from anthropic import Anthropic, AsyncAnthropic
-from anthropic.types import MessageParam, TextBlock, ToolUseBlock
+from anthropic.types import (
+    Message,
+    MessageParam,
+    TextBlock,
+    ThinkingConfigParam,
+    ToolUseBlock,
+)
 
 from src.config import ANTHROPIC_API_KEY
 from src.services.prompts import (
@@ -18,6 +24,22 @@ from src.services.prompts import (
 from src.tools.campaign_tools import handle_search_checkpoints, search_checkpoints_tool
 from src.tools.combat_tools import EncounterPlan, plan_encounter, start_encounter_tool
 from src.tools.dice_tools import RollResult, handle_roll_check, roll_check_tool
+
+# Claude Sonnet 5.5 thinks by default; between_tools turns that off, as with the
+# retired claude-sonnet-4-5 this replaced (same latency and cost per reply). A reply
+# can still start with a thinking block, so read text with _reply_text(), never
+# content[0].
+MODEL = "claude-sonnet-5-5"
+THINKING: ThinkingConfigParam = {"type": "between_tools"}
+
+
+def _reply_text(message: Message) -> str | None:
+    """The reply's text, or None if there is none (e.g. stop_reason "refusal")."""
+    if message.stop_reason == "refusal":
+        logger.warning("Claude declined: %s", message.stop_details)
+        return None
+    return next((b.text for b in message.content if isinstance(b, TextBlock)), None)
+
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +77,7 @@ CHARACTER_SCHEMA = {
 
 def create_character(character_description):
     message = client.messages.create(
-        max_tokens=175,
+        max_tokens=300,
         system=character_creation_prompt,
         messages=[
             {
@@ -63,16 +85,15 @@ def create_character(character_description):
                 "content": character_description,
             }
         ],
-        model="claude-sonnet-4-5-20250929",
+        model=MODEL,
+        thinking=THINKING,
         output_config={"format": {"type": "json_schema", "schema": CHARACTER_SCHEMA}},
     )
     # Metadata only: the content is the player's character.
     logger.debug(
         "create_character: stop_reason=%s usage=%s", message.stop_reason, message.usage
     )
-    if message.content and isinstance(message.content[0], TextBlock):
-        message_text = message.content[0].text
-        return message_text
+    return _reply_text(message)
 
 
 CAMPAIGN_SCHEMA = {
@@ -98,7 +119,8 @@ def create_campaign(campaign_description, session):
             system=campaign_creation_prompt,
             tools=tools,
             messages=messages,
-            model="claude-sonnet-4-5-20250929",
+            model=MODEL,
+            thinking=THINKING,
             output_config={
                 "format": {"type": "json_schema", "schema": CAMPAIGN_SCHEMA}
             },
@@ -130,9 +152,7 @@ def create_campaign(campaign_description, session):
                 }
             )
         else:
-            if message.content and isinstance(message.content[0], TextBlock):
-                return message.content[0].text
-            break
+            return _reply_text(message)
 
 
 MEMORIES_SCHEMA = {
@@ -217,12 +237,11 @@ def extract_memories(
         max_tokens=1024,
         system=prompt,
         messages=[{"role": "user", "content": "Extract memories from this exchange."}],
-        model="claude-sonnet-4-5-20250929",
+        model=MODEL,
+        thinking=THINKING,
         output_config={"format": {"type": "json_schema", "schema": MEMORIES_SCHEMA}},
     )
-    if message.content and isinstance(message.content[0], TextBlock):
-        return message.content[0].text
-    return None
+    return _reply_text(message)
 
 
 @dataclass
@@ -255,7 +274,8 @@ async def process_turn_stream(
         tools.append(start_encounter_tool(bestiary))
 
     async with async_client.messages.stream(
-        model="claude-sonnet-4-5-20250929",
+        model=MODEL,
+        thinking=THINKING,
         max_tokens=1024,
         system=system_prompt,
         messages=messages,
@@ -306,7 +326,8 @@ async def process_turn_stream(
     )
 
     async with async_client.messages.stream(
-        model="claude-sonnet-4-5-20250929",
+        model=MODEL,
+        thinking=THINKING,
         max_tokens=1024,
         system=system_prompt,
         messages=messages,
@@ -337,7 +358,8 @@ async def narrate_round_stream(
         "content": f"{turn['message']}\n\n{combat_round_section(round_result, state)}",
     }
     async with async_client.messages.stream(
-        model="claude-sonnet-4-5-20250929",
+        model=MODEL,
+        thinking=THINKING,
         max_tokens=512,
         system=system_prompt,
         messages=messages,

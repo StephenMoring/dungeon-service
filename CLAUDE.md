@@ -69,7 +69,7 @@ uv run mypy src
 ## Tech Stack
 
 - Python 3.12+, FastAPI, SQLModel, psycopg2 (named explicitly in `db.py`: SQLAlchemy 2.1 maps bare `postgresql://` to psycopg 3), pgvector
-- Claude model `claude-sonnet-4-5-20250929` is hardcoded in several places in `dm_agent.py`
+- Claude model: `MODEL = "claude-sonnet-5-5"` in `dm_agent.py`, with `THINKING = {"type": "between_tools"}` (thinking off, as on the retired `claude-sonnet-4-5-20250929`; `{"type": "disabled"}` is a 400 on this model). Replies can start with a thinking block, so read text with `_reply_text()`, never `content[0]`. The eval judge (`evals/recall_scenario.py`) uses the same model
 - Voyage AI for embeddings; Discord OAuth + PyJWT for auth
 
 ## Environment Variables

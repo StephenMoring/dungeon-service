@@ -53,7 +53,7 @@ from src.services.turn_service import load_turn_context
 HERE = Path(__file__).parent
 SCENARIOS = HERE / "scenarios"
 RESULTS = HERE / "results"
-JUDGE_MODEL = "claude-sonnet-4-5-20250929"
+JUDGE_MODEL = "claude-sonnet-5-5"
 
 
 def throttle_voyage(per_minute: float) -> None:
@@ -153,6 +153,7 @@ def judge(rubric: str, player: str, reply: str) -> tuple[bool, str]:
     message = client.messages.create(
         model=JUDGE_MODEL,
         max_tokens=200,
+        thinking={"type": "between_tools"},  # no thinking, like the retired judge model
         system=(
             "You grade replies from an AI dungeon master. "
             "Answer with YES or NO on the first line, then one sentence of reasoning."
